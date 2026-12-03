@@ -1,0 +1,13 @@
+/build-*/
+/deps/
+/.local/
+/out/
+*.apk
+*.aab
+*.keystore
+*.jks
+*.glb
+*.blend
+*.log
+__pycache__/
+.env

@@ -1,0 +1,3 @@
+# Contributing
+
+Use the procedural fixture or your own cleared test assets. Do not include production models, credentials, signing keys, local infrastructure identifiers or personal data in issues or PRs. Provide exact commit, Android/ABI/GPU, fixture SHA, reproducible steps and sanitized logs. Run python3 -m unittest discover -s tests -v and bash -n build.sh fetch-deps.sh load-adb.sh before submitting. For rendering changes, attach actual captures and callback timings; don't claim hardware or quality qualification from a build alone. Licensing terms for the repository are pending; discuss contributions with the maintainer before submitting substantial code.
