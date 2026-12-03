@@ -14,7 +14,7 @@ for a in filament-android gltfio-android; do
  while read -r n; do unzip -p "$FILAMENT_DEPS/$a.aar" "$n" > "$out/lib/$abi/${n##*/}"; done < <(unzip -Z1 "$FILAMENT_DEPS/$a.aar" | grep "^jni/$abi/.*\.so$")
 done
 bt="$ANDROID_HOME/build-tools/36.0.0"; jar="$ANDROID_HOME/platforms/android-36/android.jar"
-javac --release 8 -classpath "$jar:$out/filament-android.jar:$out/gltfio-android.jar" -d "$out/classes" LabPortrait.java LabActivity.java
+javac --release 8 -classpath "$jar:$out/filament-android.jar:$out/gltfio-android.jar" -d "$out/classes" LabPortrait.java LabActivity.java CompareActivity.java
 "$bt/d8" --min-api 26 --lib "$jar" --output "$out/dex" $(find "$out/classes" -name '*.class') "$out/filament-android.jar" "$out/gltfio-android.jar"
 "$bt/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o "$out/base.apk"
 cp "$out/base.apk" "$out/unsigned.apk"

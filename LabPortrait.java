@@ -18,7 +18,8 @@ import java.util.*;
 public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallback {
     public interface Listener { void onReady(String info); void onError(String reason); }
     private static final String TAG="AvaAvatarLab";
-    private String loadedSha;
+    private String loadedSha; private boolean staticReference;
+    public boolean isStaticReference(){return staticReference;}
     private static final int MAX_BYTES=96*1024*1024;
     private double yaw=0,zoom=1;
     private static String heroBone(String name){switch(name){case "Head":return "head";case "Neck":return "neck_02";case "Spine2":return "chest";case "LeftShoulder":return "shoulder_L";case "RightShoulder":return "shoulder_R";case "LeftEye":return "eye_L";case "RightEye":return "eye_R";default:throw new IllegalArgumentException("unknown hero bone "+name);}}
@@ -75,7 +76,7 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
                             }));
                         }
                         renderer.endFrame();frames++;dirty=false;
-                        if(!ready){ready=true;String info="VULKAN_AVATAR_FRAME_SUBMITTED meshes="+asset.getRenderableEntities().length+" morphMeshes="+morphs.size()+" names="+names.size()+" asset="+loadedSha;Log.i(TAG,info);listener.onReady(info);}
+                        if(!ready){ready=true;String info="VULKAN_AVATAR_FRAME_SUBMITTED meshes="+asset.getRenderableEntities().length+" morphMeshes="+morphs.size()+" names="+names.size()+" static="+staticReference+" asset="+loadedSha;Log.i(TAG,info);listener.onReady(info);}
                     }else missed++;
                     if(t-statsAt>=5_000_000_000L){Log.i(TAG,"framesSubmitted="+frames+" previewFrames="+previewFrames+" skipped="+missed+" poseUpdates="+applied+" wallSeconds="+((t-statsAt)/1e9)+" viewport="+width+"x"+height+" backend="+engine.getBackend());frames=missed=applied=previewFrames=0;statsAt=t;}
                 }
@@ -85,6 +86,9 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
     };
     public LabPortrait(android.view.View surface,Listener listener){this.surface=surface;this.listener=listener;}
     public void init(Context context,java.io.File file,String expectedSha,java.util.function.Consumer<android.graphics.Bitmap> capture) throws Exception {
+        init(context,file,expectedSha,capture,false);
+    }
+    public void init(Context context,java.io.File file,String expectedSha,java.util.function.Consumer<android.graphics.Bitmap> capture,boolean allowStatic) throws Exception {
         this.capture=capture;offscreen=capture!=null;
         check(!closed&&engine==null,"already initialized");
         check(context.getPackageManager().hasSystemFeature("android.hardware.vulkan.version",0x00401000),"Vulkan 1.1 unavailable");
@@ -118,7 +122,7 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
         check(asset.getResourceUris().length==0,"external glTF resources rejected");
         resources.loadResources(asset);
         animator=asset.getInstance().getAnimator();
-        animator.updateBoneMatrices();
+        if(animator!=null)animator.updateBoneMatrices();
         RenderableManager rm=engine.getRenderableManager();
         for(int e:asset.getRenderableEntities()){
             int inst=rm.getInstance(e);
@@ -130,15 +134,18 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
             }
             rm.setCulling(inst,false);
         }
+        staticReference=allowStatic&&morphs.isEmpty();
+        if(!staticReference){
         check(!morphs.isEmpty(),"missing hero morph meshes");
         for(String v:VISEMES)check(names.contains("viseme_"+v),"missing viseme "+v);
         check(names.contains("eyeBlinkLeft")&&names.contains("eyeBlinkRight"),"missing blink targets");
+        }
         TransformManager tm=engine.getTransformManager();
         for(String name:new String[]{"eye_L","eye_R"}){
             int e=asset.getFirstEntityByName(name);check(e!=0,"missing "+name);
             float[] m=tm.getWorldTransform(tm.getInstance(e),new float[16]);for(int i=0;i<3;i++)eye[i]+=m[12+i]*.5f;
         }
-        for(String name:new String[]{"Head","Neck","Spine2","LeftShoulder","RightShoulder","LeftEye","RightEye"}){int e=asset.getFirstEntityByName(heroBone(name));check(e!=0,"missing hero bone "+name);int inst=tm.getInstance(e);bones.put(name,inst);baseTransforms.put(name,tm.getTransform(inst,new float[16]));}
+        if(!staticReference)for(String name:new String[]{"Head","Neck","Spine2","LeftShoulder","RightShoulder","LeftEye","RightEye"}){int e=asset.getFirstEntityByName(heroBone(name));check(e!=0,"missing hero bone "+name);int inst=tm.getInstance(e);bones.put(name,inst);baseTransforms.put(name,tm.getTransform(inst,new float[16]));}
         check(Float.isFinite(eye[0])&&Float.isFinite(eye[1])&&Float.isFinite(eye[2]),"bad eye position");
         Log.i(TAG,"eyeMid="+Arrays.toString(eye)+" bbox="+Arrays.toString(asset.getBoundingBox().getCenter())+" half="+Arrays.toString(asset.getBoundingBox().getHalfExtent()));
         scene.addEntities(asset.getEntities());

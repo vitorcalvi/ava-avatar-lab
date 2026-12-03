@@ -2,7 +2,7 @@
 
 A standalone Android developer laboratory for native Vulkan rendering, GLB hot reload, facial morph inspection and Redroid-based visual iteration. Built with Google's Filament 1.71.0. No Expo, React Native, backend, internet permission or bundled character required.
 
-**Version 1.2 · development tool · Android 8+ (API 26), Vulkan 1.1 required.**
+**Version 1.3 · development tool · Android 8+ (API 26), Vulkan 1.1 required.**
 
 ## Why
 Export a new GLB from Blender, stage it to an already installed lab, and inspect the native renderer instead of recompiling the full mobile application for every mesh/material change. The lab verifies the asset SHA-256, destroys the previous renderer, initializes the new asset in the same process, and offers an interactive camera and named morph controls. It does not certify production visual quality.
@@ -35,6 +35,10 @@ bash load-adb.sh out/fixture.glb viseme_aa out/aa.png
 Choose the target with ANDROID_SERIAL when multiple devices are connected. Keep an existing Android installation's signing key if upgrading it; keys generated here are local debug keys and must never be published. This is a separate app (io.github.vitorcalvi.avaavatarlab). No production app is touched.
 
 If ADB is unavailable across container networks, use the local Docker/Redroid instructions in [REPRODUCING.md](docs/REPRODUCING.md).
+
+## Side-by-side comparison
+
+Select two staged models independently in Compare, swap sides, use shared orbit/zoom and animate supported rigged models. Last selected assets are restored on reopening. Antonia Polygon 1.3 is supported as a static reference using its original CC BY 3.0 figure geometry, without the separate Toni texture. See [COMPARISON.md](docs/COMPARISON.md) for conversion, staging, attribution and native dual-render evidence.
 
 ## Asset contract
 A GLB is not required to be photorealistic. It must be glTF 2.0 with embedded resources, at least one skin, named bones head, neck_02, chest, shoulder_L, shoulder_R, eye_L, eye_R, and at minimum 14 named visemes and two blink targets. See [ASSET_CONTRACT.md](docs/ASSET_CONTRACT.md). Use only trusted assets you have rights to inspect.

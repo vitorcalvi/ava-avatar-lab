@@ -24,10 +24,10 @@ public final class LabActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);root().mkdirs();
  offscreen=android.os.Build.SUPPORTED_ABIS[0].equals("x86_64")||getIntent().getBooleanExtra("offscreen",false);
  LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(12,12,12,12);l.setBackgroundColor(Color.rgb(243,248,244));
- TextView title=label(l,"AVA Avatar Lab V1.2 • DEVELOPMENT");title.setTextSize(20);
+ TextView title=label(l,"AVA Avatar Lab V1.3 • DEVELOPMENT");title.setTextSize(20);
  status=label(l,"Stage a verified original GLB via ADB");status.setTextSize(12);
  assets=new Spinner(this);l.addView(assets);
- LinearLayout actions=new LinearLayout(this);l.addView(actions);button(actions,"Refresh",()->refresh(activeSha));button(actions,"Load / reload",()->{Object a=assets.getSelectedItem();if(a!=null)load(a.toString(),"Neutral");});
+ LinearLayout actions=new LinearLayout(this);l.addView(actions);button(actions,"Compare",()->startActivity(new Intent(this,CompareActivity.class)));button(actions,"Refresh",()->refresh(activeSha));button(actions,"Load / reload",()->{Object a=assets.getSelectedItem();if(a!=null)load(a.toString(),"Neutral");});
  android.widget.FrameLayout pane=new android.widget.FrameLayout(this);GradientDrawable bg=new GradientDrawable();bg.setGradientType(GradientDrawable.RADIAL_GRADIENT);bg.setColors(new int[]{Color.rgb(243,248,244),Color.rgb(220,235,224)});bg.setGradientRadius(440);pane.setBackground(bg);l.addView(pane,new LinearLayout.LayoutParams(-1,0,1));
  surface=new TextureView(this);surface.setOpaque(false);preview=new ImageView(this);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);pane.addView(offscreen?preview:surface,new android.widget.FrameLayout.LayoutParams(-1,-1));
  poses=new Spinner(this);l.addView(poses);poses.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> p){}public void onItemSelected(android.widget.AdapterView<?> p,android.view.View v,int pos,long id){apply(p.getItemAtPosition(pos).toString());}});
