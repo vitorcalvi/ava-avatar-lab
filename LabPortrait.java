@@ -18,8 +18,9 @@ import java.util.*;
 public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallback {
     public interface Listener { void onReady(String info); void onError(String reason); }
     private static final String TAG="AvaAvatarLab";
-    private String loadedSha; private boolean staticReference;
+    private String loadedSha; private boolean staticReference,partialReference;
     public boolean isStaticReference(){return staticReference;}
+    public boolean isPartialReference(){return partialReference;}
     private static final int MAX_BYTES=96*1024*1024;
     private double yaw=0,zoom=1;
     private static String heroBone(String name){switch(name){case "Head":return "head";case "Neck":return "neck_02";case "Spine2":return "chest";case "LeftShoulder":return "shoulder_L";case "RightShoulder":return "shoulder_R";case "LeftEye":return "eye_L";case "RightEye":return "eye_R";default:throw new IllegalArgumentException("unknown hero bone "+name);}}
@@ -40,7 +41,8 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
     private ResourceLoader resources;
     private FilamentAsset asset;
     private Animator animator;
-    private boolean running,closed,ready,loopDemo,offscreen,readPending,onDemand,dirty=true,captureDirty=true; private java.util.function.Consumer<android.graphics.Bitmap> capture; private long captureAt; private ByteBuffer readBuffer; private int previewFrames; private static final long PREVIEW_INTERVAL_NS=30_000_000L;
+    private boolean running,closed,ready,loopDemo,offscreen,readPending,onDemand,dirty=true,captureDirty=true; private java.util.function.Consumer<android.graphics.Bitmap> capture; private long captureAt; private ByteBuffer readBuffer; private int previewFrames; private long previewIntervalNs=30_000_000L; private int previewWidth=640,previewHeight=800;
+    public void configureComparisonPreview(){check(engine==null,"configure before init");previewIntervalNs=60_000_000L;previewWidth=480;previewHeight=600;}
     private long epoch,lastDraw,statsAt;
     private int frames,missed,applied;
     private int width,height;
@@ -61,24 +63,24 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
             if(closed||!running)return;
             try {
                 if(offscreen&&dirty)captureDirty=true;
-                boolean captureDue=offscreen&&capture!=null&&captureDirty&&!readPending&&t-captureAt>=PREVIEW_INTERVAL_NS;
-                if(swap!=null&&(offscreen||ui.isReadyToRender())&&width>0&&height>0&&(!onDemand||dirty||captureDue||(loopDemo&&(!offscreen||readPending||t-captureAt>=PREVIEW_INTERVAL_NS)))){
+                boolean captureDue=offscreen&&capture!=null&&captureDirty&&!readPending&&t-captureAt>=previewIntervalNs;
+                if(swap!=null&&(offscreen||ui.isReadyToRender())&&width>0&&height>0&&(!onDemand||dirty||captureDue||(loopDemo&&(!offscreen||readPending||t-captureAt>=previewIntervalNs)))){
                     if(epoch==0)epoch=t;
                     if(statsAt==0)statsAt=t;
                     if(loopDemo)demo((t-epoch)/1e9);
                     applyPose();
                     if(renderer.beginFrame(swap,t)){
                         renderer.render(view);
-                        if(offscreen&&capture!=null&&!readPending&&(captureDirty||loopDemo)&&t-captureAt>=PREVIEW_INTERVAL_NS){
+                        if(offscreen&&capture!=null&&!readPending&&(captureDirty||loopDemo)&&t-captureAt>=previewIntervalNs){
                             captureAt=t;readPending=true;captureDirty=false;final int w=width,h=height;if(readBuffer==null||readBuffer.capacity()!=w*h*4)readBuffer=ByteBuffer.allocateDirect(w*h*4); final ByteBuffer data=readBuffer;data.clear();
                             renderer.readPixels(0,0,w,h,new Texture.PixelBufferDescriptor(data,Texture.Format.RGBA,Texture.Type.UBYTE,1,0,0,0,new android.os.Handler(android.os.Looper.getMainLooper()),()->{
                                 readPending=false;if(closed)return;data.rewind();android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888);bmp.copyPixelsFromBuffer(data);previewFrames++;capture.accept(bmp);
                             }));
                         }
                         renderer.endFrame();frames++;dirty=false;
-                        if(!ready){ready=true;String info="VULKAN_AVATAR_FRAME_SUBMITTED meshes="+asset.getRenderableEntities().length+" morphMeshes="+morphs.size()+" names="+names.size()+" static="+staticReference+" asset="+loadedSha;Log.i(TAG,info);listener.onReady(info);}
+                        if(!ready){ready=true;String info="VULKAN_AVATAR_FRAME_SUBMITTED meshes="+asset.getRenderableEntities().length+" morphMeshes="+morphs.size()+" names="+names.size()+" static="+staticReference+" partial="+partialReference+" asset="+loadedSha;Log.i(TAG,info);listener.onReady(info);}
                     }else missed++;
-                    if(t-statsAt>=5_000_000_000L){Log.i(TAG,"framesSubmitted="+frames+" previewFrames="+previewFrames+" skipped="+missed+" poseUpdates="+applied+" wallSeconds="+((t-statsAt)/1e9)+" viewport="+width+"x"+height+" backend="+engine.getBackend());frames=missed=applied=previewFrames=0;statsAt=t;}
+                    if(t-statsAt>=5_000_000_000L){Log.i(TAG,"asset="+loadedSha+" framesSubmitted="+frames+" previewFrames="+previewFrames+" skipped="+missed+" poseUpdates="+applied+" wallSeconds="+((t-statsAt)/1e9)+" viewport="+width+"x"+height+" backend="+engine.getBackend());frames=missed=applied=previewFrames=0;statsAt=t;}
                 }
                 Choreographer.getInstance().postFrameCallback(this);
             } catch(RuntimeException|LinkageError e){stop();listener.onError(e.toString());Log.e(TAG,"render failure",e);}
@@ -135,7 +137,9 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
             rm.setCulling(inst,false);
         }
         staticReference=allowStatic&&morphs.isEmpty();
-        if(!staticReference){
+        partialReference=allowStatic&&!staticReference&&Arrays.stream(VISEMES).anyMatch(v->!names.contains("viseme_"+v));
+        if(partialReference){for(String n:new String[]{"eyeBlinkLeft","eyeBlinkRight","mouthSmileLeft","mouthSmileRight","jawOpen"})check(names.contains(n),"partial reference missing "+n);}
+        if(!staticReference&&!partialReference){
         check(!morphs.isEmpty(),"missing hero morph meshes");
         for(String v:VISEMES)check(names.contains("viseme_"+v),"missing viseme "+v);
         check(names.contains("eyeBlinkLeft")&&names.contains("eyeBlinkRight"),"missing blink targets");
@@ -150,7 +154,7 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
         Log.i(TAG,"eyeMid="+Arrays.toString(eye)+" bbox="+Arrays.toString(asset.getBoundingBox().getCenter())+" half="+Arrays.toString(asset.getBoundingBox().getHalfExtent()));
         scene.addEntities(asset.getEntities());
         asset.releaseSourceData();
-        if(offscreen){swap=engine.createSwapChain(640,800,SwapChainFlags.CONFIG_READABLE | SwapChainFlags.CONFIG_TRANSPARENT);onResized(640,800);}else{ui=new UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK);ui.setOpaque(false);ui.setRenderCallback(this);if(surface instanceof android.view.TextureView)ui.attachTo((android.view.TextureView)surface);else if(surface instanceof SurfaceView)ui.attachTo((SurfaceView)surface);else throw new IllegalArgumentException("unsupported surface");}
+        if(offscreen){swap=engine.createSwapChain(previewWidth,previewHeight,SwapChainFlags.CONFIG_READABLE | SwapChainFlags.CONFIG_TRANSPARENT);onResized(previewWidth,previewHeight);}else{ui=new UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK);ui.setOpaque(false);ui.setRenderCallback(this);if(surface instanceof android.view.TextureView)ui.attachTo((android.view.TextureView)surface);else if(surface instanceof SurfaceView)ui.attachTo((SurfaceView)surface);else throw new IllegalArgumentException("unsupported surface");}
     }
     private void light(float x,float y,float z,float lux,float r,float g,float b){
         int e=EntityManager.get().create();lights.add(e);
