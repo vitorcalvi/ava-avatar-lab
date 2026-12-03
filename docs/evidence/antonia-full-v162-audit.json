@@ -1,0 +1,16 @@
+{
+  "source_vertices": 38862,
+  "triangles": 77552,
+  "joints": 65,
+  "source_nonempty_target_blocks": 148,
+  "source_unique_targets": 73,
+  "nonzero_morph_names": 136,
+  "master_endpoints": 53,
+  "variants": 162,
+  "variant_mapping_verified_primitives": 26,
+  "images": 39,
+  "bytes": 82105732,
+  "sha256": "2552d3a154d9be3f2d451f389ef1860acca5482e131f6307126679bdf2689fe3",
+  "weight_sum_max_error": 1.1920928955078125e-07,
+  "source_texture_license": "private render only; not included in APK"
+}

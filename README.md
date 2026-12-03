@@ -64,3 +64,6 @@ These are actual Redroid readbacks, resized and composited onto a sage backgroun
 - [Third-party notices](THIRD_PARTY.md)
 
 Public source repository. No project-wide open-source license has been selected yet; publication alone does not grant redistribution rights. Filament is separately licensed upstream. No proprietary assets, debug signing keys, application credentials or private deployment settings are included.
+
+### Antonia full-source reference (Lab 1.6.2)
+See [local Antonia conversion and native validation](docs/ANTONIA_FULL.md). Source-only tools; separately licensed photographic assets must remain local.
