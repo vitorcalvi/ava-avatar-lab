@@ -13,7 +13,7 @@ Export a new GLB from Blender, stage it to an already installed lab, and inspect
 - Morph selection and strength, 360-degree orbit, zoom, neutral, blink, synthetic viseme demo.
 - Offscreen 640 × 800 PNG readback, asynchronous capture, approximately 30 preview callbacks/s on the tested Redroid setup.
 - A procedural fixture generator; no human likeness or private avatar assets needed.
-- x86_64 and arm64-v8a build targets. Public x86_64 APK tested; ARM64 execution not tested.
+- x86_64 and arm64-v8a build targets. Both ABIs built from an anonymous clean clone; x86_64 runtime tested, ARM64 execution not tested.
 
 ## Quick start (Linux)
 Prerequisites: JDK 17+, Android SDK platform 36, build-tools 36.0.0, platform-tools, Python 3, curl, unzip, zip, sha256sum, and a Vulkan-capable Android device or Redroid. Set ANDROID_HOME and add platform-tools to PATH.

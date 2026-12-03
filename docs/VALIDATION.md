@@ -12,6 +12,16 @@
 - Direct ADB route from the builder container timed out; local Docker transport verified. ADB helper syntax checked, not yet end-to-end certified in this network.
 - Public ARM64 and real-device runtime not tested.
 
+## Anonymous clean-clone verification
+Source commit `f66dd1280c378de10d8003ba6a05aef194ed4aa2` was cloned without GitHub credentials. All 21 files were present; Python fixture test and Bash syntax checks passed. Both official 1.71.0 AARs were freshly downloaded from Maven Central and matched pinned hashes. Both ABI APKs built, signed and passed alignment and signature verification.
+
+| ABI | Bytes | Local debug APK SHA-256 |
+|---|---:|---|
+| x86_64 | 5,644,911 | ed9eab94190514e321629c937346a5b0dbee2ed4d37b11797c62a0bca7642fab |
+| arm64-v8a | 5,390,965 | 3c72c92b18e241e4e2f6daf31dc75491292c4f686eb05c1fb6f8e4d119ee8fda |
+
+The clean-clone builds were signed with a different local debug key; do not expect identical APK digests or in-place upgrades across keys. ARM64 build PASS is not ARM64 runtime certification. APKs and keys are not committed.
+
 ## Private precursor performance (same renderer approach, not the public fixture benchmark)
 Android 15 Redroid, AMD host GPU, Radeon Vulkan driver, 60 Hz 720×1600 display, offscreen 640×800 preview. Character with 78 named morph channels and KTX2 textures. Assets not published.
 
