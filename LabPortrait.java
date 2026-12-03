@@ -22,7 +22,7 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
     public boolean isStaticReference(){return staticReference;}
     public boolean isPartialReference(){return partialReference;}
     private static final int MAX_BYTES=96*1024*1024;
-    private double yaw=0,zoom=1;
+    private double yaw=0,zoom=1; private boolean fullBody; private String[] variants=new String[0]; private int selectedVariant=-1; private final Map<String,Integer> sourceJoints=new TreeMap<>(); private final Map<String,float[]> sourceRest=new HashMap<>();
     private static String heroBone(String name){switch(name){case "Head":return "head";case "Neck":return "neck_02";case "Spine2":return "chest";case "LeftShoulder":return "shoulder_L";case "RightShoulder":return "shoulder_R";case "LeftEye":return "eye_L";case "RightEye":return "eye_R";default:throw new IllegalArgumentException("unknown hero bone "+name);}}
     private final android.view.View surface;
     private final Listener listener;
@@ -34,6 +34,9 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
     private int cameraEntity;
     private final ArrayList<Integer> lights=new ArrayList<>();
     private IndirectLight ambient;
+    private Texture studioReflections;
+    private boolean studioLighting;
+    public void configureStudioLighting(boolean enabled){check(engine==null,"configure before init");studioLighting=enabled;}
     private SwapChain swap;
     private UiHelper ui;
     private AssetLoader loader;
@@ -105,25 +108,46 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
         clear.clear=true;clear.discard=true;clear.clearColor=new float[]{0f,0f,0f,0f};
         view.setBlendMode(com.google.android.filament.View.BlendMode.TRANSLUCENT);
         renderer.setClearOptions(clear);
-        // Controlled studio lights; SH-only fill, not a fabricated HDR environment map.
-        light(-2,2,4,75000,1f,.97f,.94f);
-        light(3,1,3,30000,.94f,.97f,1f);
-        ambient=new IndirectLight.Builder().irradiance(1,new float[]{.55f,.57f,.60f}).intensity(19000).build(engine);
+        if(studioLighting){
+            // Real directional key and fill plus a generated radiance cubemap.
+            view.setShadowingEnabled(true);
+            light(-2,2,4,65000,1f,.97f,.94f,true);
+            light(3,1,3,26000,.96f,.98f,1f,false);
+            light(-2,3,-3,18000,1f,.97f,.92f,false);
+            studioReflections=buildStudioReflections();
+            ambient=new IndirectLight.Builder().reflections(studioReflections).irradiance(1,new float[]{.46f,.48f,.50f}).intensity(23000).build(engine);
+            com.google.android.filament.View.AmbientOcclusionOptions ao=new com.google.android.filament.View.AmbientOcclusionOptions();
+            ao.enabled=true;ao.radius=.035f;ao.intensity=.38f;ao.resolution=.5f;ao.quality=com.google.android.filament.View.QualityLevel.LOW;view.setAmbientOcclusionOptions(ao);
+            Log.i(TAG,"STUDIO_LIGHTING cubemap=32x32 prefiltered=true shadowKey=true");
+        }else{
+            light(-2,2,4,75000,1f,.97f,.94f);
+            light(3,1,3,30000,.94f,.97f,1f);
+            ambient=new IndirectLight.Builder().irradiance(1,new float[]{.55f,.57f,.60f}).intensity(19000).build(engine);
+        }
         scene.setIndirectLight(ambient);
         material=new UbershaderProvider(engine);
         loader=new AssetLoader(engine,material,EntityManager.get());
         resources=new ResourceLoader(engine,false); // Preserve supplied skin weights.
         check(expectedSha.matches("[a-f0-9]{64}"),"invalid hash");
         check(file.isFile()&&file.length()>20&&file.length()<=MAX_BYTES,"invalid file size");
-        byte[] bytes;
-        try(InputStream in=new java.io.FileInputStream(file);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream((int)file.length())){byte[] chunk=new byte[32768];int n;while((n=in.read(chunk))!=-1){if(out.size()+n>MAX_BYTES)throw new java.io.IOException("asset too large");out.write(chunk,0,n);}bytes=out.toByteArray();}
-        StringBuilder sha=new StringBuilder();for(byte v:MessageDigest.getInstance("SHA-256").digest(bytes))sha.append(String.format(Locale.ROOT,"%02x",v&255));
+        ByteBuffer b=ByteBuffer.allocateDirect((int)file.length());
+        MessageDigest digest=MessageDigest.getInstance("SHA-256");
+        try(InputStream in=new java.io.FileInputStream(file)){byte[] chunk=new byte[32768];int n;while((n=in.read(chunk))!=-1){check(n<=b.remaining(),"asset size changed");digest.update(chunk,0,n);b.put(chunk,0,n);}}
+        check(b.position()==file.length(),"asset truncated");b.flip();
+        StringBuilder sha=new StringBuilder();for(byte v:digest.digest())sha.append(String.format(Locale.ROOT,"%02x",v&255));
         check(expectedSha.equals(sha.toString()),"unexpected GLB hash");loadedSha=sha.toString();
-        ByteBuffer b=ByteBuffer.allocateDirect(bytes.length);b.put(bytes).flip();
         asset=loader.createAsset(b);check(asset!=null,"glTF load failed");
         check(asset.getResourceUris().length==0,"external glTF resources rejected");
         resources.loadResources(asset);
         animator=asset.getInstance().getAnimator();
+        variants=asset.getInstance().getMaterialVariantNames();
+        for(int i=0;i<variants.length;i++)if(variants[i].equals("Natural / Original / Brown / Default")){applyVariant(i);break;}
+        TransformManager jt=engine.getTransformManager();
+        for(int i=0;i<asset.getInstance().getSkinCount();i++)for(int e:asset.getInstance().getJointsAt(i)){
+            String name=asset.getName(e);int inst=jt.getInstance(e);
+            if(name!=null&&inst!=0){sourceJoints.put(name,inst);sourceRest.put(name,jt.getTransform(inst,new float[16]));}
+        }
+        Log.i(TAG,"SOURCE controls variants="+variants.length+" joints="+sourceJoints.size());
         if(animator!=null)animator.updateBoneMatrices();
         RenderableManager rm=engine.getRenderableManager();
         for(int e:asset.getRenderableEntities()){
@@ -135,6 +159,7 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
                 Log.i(TAG,"morph mesh="+asset.getName(e)+" count="+keys.length);
             }
             rm.setCulling(inst,false);
+            if(studioLighting){rm.setCastShadows(inst,true);rm.setReceiveShadows(inst,true);}
         }
         staticReference=allowStatic&&morphs.isEmpty();
         partialReference=allowStatic&&!staticReference&&Arrays.stream(VISEMES).anyMatch(v->!names.contains("viseme_"+v));
@@ -156,14 +181,55 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
         asset.releaseSourceData();
         if(offscreen){swap=engine.createSwapChain(previewWidth,previewHeight,SwapChainFlags.CONFIG_READABLE | SwapChainFlags.CONFIG_TRANSPARENT);onResized(previewWidth,previewHeight);}else{ui=new UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK);ui.setOpaque(false);ui.setRenderCallback(this);if(surface instanceof android.view.TextureView)ui.attachTo((android.view.TextureView)surface);else if(surface instanceof SurfaceView)ui.attachTo((SurfaceView)surface);else throw new IllegalArgumentException("unsupported surface");}
     }
-    private void light(float x,float y,float z,float lux,float r,float g,float b){
+    private void light(float x,float y,float z,float lux,float r,float g,float b){light(x,y,z,lux,r,g,b,false);}
+    private void light(float x,float y,float z,float lux,float r,float g,float b,boolean shadows){
         int e=EntityManager.get().create();lights.add(e);
-        new LightManager.Builder(LightManager.Type.DIRECTIONAL).color(r,g,b).intensity(lux).direction(-x,-y,-z).castShadows(false).build(engine,e);scene.addEntity(e);
+        LightManager.Builder builder=new LightManager.Builder(LightManager.Type.DIRECTIONAL).color(r,g,b).intensity(lux).direction(-x,-y,-z).castShadows(shadows);
+        if(shadows){LightManager.ShadowOptions o=new LightManager.ShadowOptions();o.mapSize=512;o.shadowFar=1.5f;builder.shadowOptions(o);}
+        builder.build(engine,e);scene.addEntity(e);
+    }
+    private static double lobe(double x,double y,double z,double sx,double sy,double sz,double sharpness){
+        double n=Math.sqrt(sx*sx+sy*sy+sz*sz);
+        return Math.exp(sharpness*(Math.max(-1,Math.min(1,(x*sx+y*sy+z*sz)/n))-1));
+    }
+    private Texture buildStudioReflections(){
+        // Linear RGB incident radiance, six OpenGL cube faces. Filament performs the GGX prefilter.
+        final int n=32,faceBytes=n*n*3*4;final int[] offsets=new int[6];
+        ByteBuffer data=ByteBuffer.allocateDirect(6*faceBytes).order(java.nio.ByteOrder.nativeOrder());
+        for(int f=0;f<6;f++){
+            offsets[f]=f*faceBytes;
+            for(int j=0;j<n;j++)for(int i=0;i<n;i++){
+                double u=2*(i+.5)/n-1,v=2*(j+.5)/n-1,x,y,z;
+                switch(f){case 0:x=1;y=-v;z=-u;break;case 1:x=-1;y=-v;z=u;break;case 2:x=u;y=1;z=v;break;case 3:x=u;y=-1;z=-v;break;case 4:x=u;y=-v;z=1;break;default:x=-u;y=-v;z=-1;}
+                double len=Math.sqrt(x*x+y*y+z*z);x/=len;y/=len;z/=len;
+                double key=5*lobe(x,y,z,-.6,.7,1,28),fill=2.2*lobe(x,y,z,.9,.25,1,16),rim=1.8*lobe(x,y,z,-.4,.7,-1,18);
+                data.putFloat((float)(.085+key+fill*.94+rim));
+                data.putFloat((float)(.090+key*.94+fill*.98+rim*.93));
+                data.putFloat((float)(.10+key*.86+fill+rim*.86));
+            }
+        }
+        data.flip();
+        Texture t=new Texture.Builder().width(n).height(n).levels(6).sampler(Texture.Sampler.SAMPLER_CUBEMAP).format(Texture.InternalFormat.R11F_G11F_B10F).build(engine);
+        Texture.PrefilterOptions o=new Texture.PrefilterOptions();o.sampleCount=64;o.mirror=false;
+        t.generatePrefilterMipmap(engine,new Texture.PixelBufferDescriptor(data,Texture.Format.RGB,Texture.Type.FLOAT),offsets,o);
+        return t;
     }
     // Main-thread API; explicit semantic name mapping, never guessed morph indices.
     public void setPose(Map<String,Float> weights){
-        Map<String,Float> next=new HashMap<>();for(Map.Entry<String,Float> e:weights.entrySet())if(names.contains(e.getKey())&&e.getValue()!=null&&Float.isFinite(e.getValue()))next.put(e.getKey(),Math.max(0,Math.min(1,e.getValue())));if(!pose.equals(next)){pose.clear();pose.putAll(next);dirty=true;}
+        Map<String,Float> next=new HashMap<>();for(Map.Entry<String,Float> e:weights.entrySet())if(names.contains(e.getKey())&&e.getValue()!=null&&Float.isFinite(e.getValue()))next.put(e.getKey(),Math.max(-1,Math.min(1,e.getValue())));if(!pose.equals(next)){pose.clear();pose.putAll(next);dirty=true;}
     }
+    public String[] materialVariants(){return variants.clone();}
+    public int currentVariant(){return selectedVariant;}
+    public void applyVariant(int index){if(asset!=null&&index>=0&&index<variants.length){asset.getInstance().applyMaterialVariant(index);selectedVariant=index;dirty=true;captureDirty=true;Log.i(TAG,"VARIANT "+index+" "+variants[index]);}}
+    public void setFullBody(boolean value){fullBody=value;if(width>0&&height>0)onResized(width,height);}
+    public String[] jointNames(){return sourceJoints.keySet().toArray(new String[0]);}
+    public void sourceJoint(String name,int axis,float degrees){
+        if(engine==null||!sourceJoints.containsKey(name)||axis<0||axis>2||!Float.isFinite(degrees))return;
+        TransformManager tm=engine.getTransformManager();
+        float[] base=sourceRest.get(name),m=new float[16],r=new float[16];android.opengl.Matrix.setIdentityM(r,0);android.opengl.Matrix.rotateM(r,0,Math.max(-90,Math.min(90,degrees)),axis==0?1:0,axis==1?1:0,axis==2?1:0);
+        android.opengl.Matrix.multiplyMM(m,0,base,0,r,0);tm.setTransform(sourceJoints.get(name),m);bonesDirty=true;dirty=true;captureDirty=true;Log.i(TAG,"SOURCE_JOINT "+name+" axis="+axis+" degrees="+degrees);
+    }
+    public void resetSourceJoints(){if(engine==null)return;TransformManager tm=engine.getTransformManager();for(String n:sourceJoints.keySet())tm.setTransform(sourceJoints.get(n),sourceRest.get(n));bonesDirty=true;dirty=true;captureDirty=true;}
     public void setOnDemand(boolean value){onDemand=value;dirty=true;}
     public void setDemo(boolean on){loopDemo=on;epoch=0;dirty=true;if(!on)pose.clear();}
     public void setBonePose(Map<String,float[]> rotations){
@@ -218,7 +284,11 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
         double aspect=(double)w/h,distance=.73*Math.max(1,.88/aspect);
         camera.setProjection(28,aspect,.05,10,Camera.Fov.VERTICAL);
         // Camera faces positive glTF Z; lower target frames shoulders.
-        camera.lookAt(eye[0]+Math.sin(yaw)*distance/zoom,eye[1],eye[2]+Math.cos(yaw)*distance/zoom,eye[0],eye[1]-.065,eye[2],0,1,0);
+        if(fullBody&&asset!=null){
+            float[] c=asset.getBoundingBox().getCenter(),h1=asset.getBoundingBox().getHalfExtent();
+            double d=1.15*Math.max(h1[1],Math.max(h1[0],h1[2])/aspect)/Math.tan(Math.toRadians(14));
+            camera.lookAt(c[0]+Math.sin(yaw)*d/zoom,c[1],c[2]+Math.cos(yaw)*d/zoom,c[0],c[1],c[2],0,1,0);
+        }else camera.lookAt(eye[0]+Math.sin(yaw)*distance/zoom,eye[1],eye[2]+Math.cos(yaw)*distance/zoom,eye[0],eye[1]-.065,eye[2],0,1,0);
     }
     public java.util.List<String> channels(){java.util.List<String> list=new java.util.ArrayList<>(names);java.util.Collections.sort(list);return list;}
     public void orbit(double degrees,double z){yaw=Math.toRadians(degrees%360);zoom=Math.max(.65,Math.min(2,z));if(width>0&&height>0)onResized(width,height);}
@@ -229,6 +299,7 @@ public final class LabPortrait implements AutoCloseable, UiHelper.RendererCallba
         if(resources!=null)resources.destroy();if(loader!=null)loader.destroy();
         if(material!=null){material.destroyMaterials();material.destroy();}
         if(scene!=null&&ambient!=null){scene.setIndirectLight(null);engine.destroyIndirectLight(ambient);}
+        if(studioReflections!=null){engine.destroyTexture(studioReflections);studioReflections=null;}
         for(int e:lights){engine.destroyEntity(e);EntityManager.get().destroy(e);}
         if(view!=null)engine.destroyView(view);if(scene!=null)engine.destroyScene(scene);
         if(cameraEntity!=0){engine.destroyCameraComponent(cameraEntity);EntityManager.get().destroy(cameraEntity);}
