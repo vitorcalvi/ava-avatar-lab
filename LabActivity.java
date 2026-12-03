@@ -24,7 +24,7 @@ public final class LabActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);root().mkdirs();
  offscreen=android.os.Build.SUPPORTED_ABIS[0].equals("x86_64")||getIntent().getBooleanExtra("offscreen",false);
  LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(12,12,12,12);l.setBackgroundColor(Color.rgb(243,248,244));
- TextView title=label(l,"AVA Avatar Lab V1.4 • DEVELOPMENT");title.setTextSize(20);
+ TextView title=label(l,"AVA Avatar Lab V1.5 • DEVELOPMENT");title.setTextSize(20);
  status=label(l,"Stage a verified original GLB via ADB");status.setTextSize(12);
  assets=new Spinner(this);l.addView(assets);
  LinearLayout actions=new LinearLayout(this);l.addView(actions);button(actions,"Compare",()->startActivity(new Intent(this,CompareActivity.class)));button(actions,"Refresh",()->refresh(activeSha));button(actions,"Load / reload",()->{Object a=assets.getSelectedItem();if(a!=null)load(a.toString(),"Neutral");});

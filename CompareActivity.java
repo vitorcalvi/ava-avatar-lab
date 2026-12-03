@@ -26,37 +26,43 @@ public final class CompareActivity extends Activity {
         return sha.substring(0,12);
     }
     private final class Pane {
-        final Spinner picker; final TextView status; final ImageView image; final String side;
+        final Button picker; final TextView status; final ImageView image; final String side;
         String[] shas={}; String active=""; LabPortrait renderer; long generation;
         Pane(LinearLayout parent,String name){
             side=name;
             LinearLayout col=new LinearLayout(CompareActivity.this);col.setOrientation(1);col.setPadding(5,0,5,0);
             parent.addView(col,new LinearLayout.LayoutParams(0,-1,1));
             TextView title=new TextView(CompareActivity.this);title.setText(name);title.setTypeface(null,Typeface.BOLD);col.addView(title);
-            picker=new Spinner(CompareActivity.this);col.addView(picker,new LinearLayout.LayoutParams(-1,-2));
-            Button load=new Button(CompareActivity.this);load.setText("Load");col.addView(load);load.setOnClickListener(v->{int i=picker.getSelectedItemPosition();if(i>=0&&i<shas.length)load(shas[i]);});
+            picker=new Button(CompareActivity.this);picker.setAllCaps(false);picker.setText("Choose model ▾");col.addView(picker,new LinearLayout.LayoutParams(-1,-2));picker.setOnClickListener(v->choose());
+            Button load=new Button(CompareActivity.this);load.setText("Reload");col.addView(load);load.setOnClickListener(v->{if(!active.isEmpty())load(active);else choose();});
             image=new ImageView(CompareActivity.this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setBackgroundColor(Color.rgb(224,236,227));col.addView(image,new LinearLayout.LayoutParams(-1,0,1));
             status=new TextView(CompareActivity.this);status.setTextSize(11);status.setText("Choose a GLB");col.addView(status);
         }
         void refresh(String preferred){
             File[] files=models().listFiles((dir,n)->n.matches("[a-f0-9]{64}\\.glb"));
             if(files==null)files=new File[0];Arrays.sort(files,Comparator.comparing(File::getName));
-            shas=new String[files.length];String[] labels=new String[files.length];int chosen=0;
-            for(int i=0;i<files.length;i++){shas[i]=files[i].getName().substring(0,64);labels[i]=label(shas[i]);if(shas[i].equals(preferred))chosen=i;}
-            picker.setAdapter(new ArrayAdapter<String>(CompareActivity.this,android.R.layout.simple_spinner_dropdown_item,labels));
-            if(files.length>0)picker.setSelection(chosen);
+            shas=new String[files.length];
+            for(int i=0;i<files.length;i++)shas[i]=files[i].getName().substring(0,64);
+            picker.setText(active.isEmpty()?"Choose model ▾":label(active)+" ▾");
+        }
+        void choose(){
+            refresh(active);final String[] snapshot=shas.clone();String[] labels=new String[snapshot.length];int selected=-1;
+            for(int i=0;i<snapshot.length;i++){labels[i]=label(snapshot[i]);if(snapshot[i].equals(active))selected=i;}
+            new android.app.AlertDialog.Builder(CompareActivity.this).setTitle(side+" model")
+                .setSingleChoiceItems(labels,selected,(dialog,i)->{dialog.dismiss();load(snapshot[i]);})
+                .setNegativeButton("Cancel",null).show();
         }
         void load(String sha){
             if(!sha.matches("[a-f0-9]{64}"))return;
-            close();final long g=++generation;active=sha;image.setImageDrawable(null);status.setText("Loading "+label(sha));
+            if(animate!=null&&animate.isChecked())animate.setChecked(false);close();final long g=++generation;active="";image.setImageDrawable(null);picker.setText("Loading "+label(sha));status.setText("Loading "+label(sha));
             try{
                 LabPortrait p=new LabPortrait(image,new LabPortrait.Listener(){
-                    public void onReady(String info){if(g==generation){status.setText(label(sha)+"\n"+(renderer.isStaticReference()?"Static reference":(renderer.isPartialReference()?"Partial rig · ":"Rigged · ")+renderer.channels().size()+" morphs"));android.util.Log.i(TAG,side+" READY "+info);}}
-                    public void onError(String reason){if(g==generation)status.setText("BLOCKED: "+reason);}
+                    public void onReady(String info){if(g==generation){active=sha;picker.setText(label(sha)+" ▾");getPreferences(MODE_PRIVATE).edit().putString(side,sha).apply();status.setText(label(sha)+"\n"+(renderer.isStaticReference()?"Static reference":(renderer.isPartialReference()?"Partial rig · ":"Rigged · ")+renderer.channels().size()+" morphs"));android.util.Log.i(TAG,side+" READY "+info);}}
+                    public void onError(String reason){if(g==generation){active="";picker.setText("Choose model ▾");image.setImageDrawable(null);status.setText("BLOCKED: "+reason);}}
                 });
                 renderer=p;p.configureComparisonPreview();p.init(CompareActivity.this,new File(models(),sha+".glb"),sha,bmp->{if(g==generation)image.setImageBitmap(bmp);},true);
-                p.setOnDemand(true);p.setDemo(false);p.orbit(sharedYaw,sharedZoom);getPreferences(MODE_PRIVATE).edit().putString(side,sha).apply();if(resumed)p.start();applyShared(sharedPose,strength);
-            }catch(Exception|LinkageError e){close();status.setText("BLOCKED: "+e.getMessage());android.util.Log.e(TAG,side+" load",e);}
+                p.setOnDemand(true);p.setDemo(false);p.orbit(sharedYaw,sharedZoom);if(resumed)p.start();applyShared(sharedPose,strength);
+            }catch(Exception|LinkageError e){close();active="";picker.setText("Choose model ▾");status.setText("BLOCKED: "+e.getMessage());android.util.Log.e(TAG,side+" load",e);}
         }
         void apply(Map<String,Float> m){if(renderer!=null&&!renderer.isStaticReference())renderer.setPose(m);}
         void camera(double degrees,double z){if(renderer!=null)renderer.orbit(degrees,z);}
@@ -66,7 +72,7 @@ public final class CompareActivity extends Activity {
         super.onCreate(b);models().mkdirs();
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(12,12,12,12);root.setBackgroundColor(Color.rgb(243,248,244));
         TextView title=new TextView(this);title.setText("AVA Avatar Lab · Compare");title.setTextSize(20);title.setTypeface(null,Typeface.BOLD);root.addView(title);
-        TextView note=new TextView(this);note.setText("Select each model independently · synchronized camera");root.addView(note);
+        TextView note=new TextView(this);note.setText("Tap a model to switch instantly · synchronized camera");root.addView(note);
         LinearLayout buttons=new LinearLayout(this);root.addView(buttons);
         Button refresh=new Button(this);refresh.setText("Refresh");buttons.addView(refresh,new LinearLayout.LayoutParams(0,-2,1));
         Button swap=new Button(this);swap.setText("Swap");buttons.addView(swap,new LinearLayout.LayoutParams(0,-2,1));
@@ -74,7 +80,7 @@ public final class CompareActivity extends Activity {
         LinearLayout row=new LinearLayout(this);root.addView(row,new LinearLayout.LayoutParams(-1,0,1));
         left=new Pane(row,"LEFT");right=new Pane(row,"RIGHT");
         refresh.setOnClickListener(v->{left.refresh(left.active);right.refresh(right.active);});
-        swap.setOnClickListener(v->{String a=left.active,bh=right.active;if(!a.isEmpty()&&!bh.isEmpty()){left.refresh(bh);right.refresh(a);left.load(bh);right.load(a);}});
+        swap.setOnClickListener(v->{String a=left.active,bh=right.active;if(!a.isEmpty()&&!bh.isEmpty()){left.load(bh);right.load(a);}});
         animate.setOnCheckedChangeListener((v,on)->{clock.removeCallbacks(tick);if(on){cycleStart=android.os.SystemClock.uptimeMillis();tick.run();}else applyShared(sharedPose,strength);});
         TextView poseLabel=new TextView(this);poseLabel.setText("Shared expression");root.addView(poseLabel);
         posePicker=new Spinner(this);posePicker.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,POSES));root.addView(posePicker);
